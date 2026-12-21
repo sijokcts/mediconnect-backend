@@ -6,6 +6,10 @@ import { ScanStateRepository } from './appointments/scanState.repository.js';
 import { NoShowDetectionService } from './appointments/noShowDetection.service.js';
 import { NoShowAnalyticsService } from './appointments/noShowAnalytics.service.js';
 import { createRecoveryTrackingHandlers } from './appointments/recoveryTracking.service.js';
+import {
+  mockCoordinatorNotifier,
+  mockNotificationProvider,
+} from './appointments/notification.mock.js';
 import { patientRouter } from './patients/patient.routes.js';
 import { errorHandler } from './middleware/error-handler.js';
 
@@ -18,12 +22,27 @@ export function createApp({
   recoveryTrackingHandlers,
   noShowAnalyticsService,
 } = {}) {
-  const scanService = noShowDetectionService ?? new NoShowDetectionService({
-    appointmentRepository,
-    scanStateRepository,
-    notificationProvider,
-    coordinatorNotifier,
-  });
+  let scanService = noShowDetectionService;
+  if (!scanService) {
+    const isProduction = process.env.NODE_ENV === 'production';
+    const selectedNotificationProvider = notificationProvider
+      ?? (isProduction ? undefined : mockNotificationProvider);
+    const selectedCoordinatorNotifier = coordinatorNotifier
+      ?? (isProduction ? undefined : mockCoordinatorNotifier);
+
+    if (!selectedNotificationProvider || !selectedCoordinatorNotifier) {
+      throw new Error(
+        'Production startup requires notificationProvider and coordinatorNotifier integrations',
+      );
+    }
+
+    scanService = new NoShowDetectionService({
+      appointmentRepository,
+      scanStateRepository,
+      notificationProvider: selectedNotificationProvider,
+      coordinatorNotifier: selectedCoordinatorNotifier,
+    });
+  }
   const recoveryHandlers = recoveryTrackingHandlers
     ?? createRecoveryTrackingHandlers({ appointmentRepository });
   const analyticsService = noShowAnalyticsService

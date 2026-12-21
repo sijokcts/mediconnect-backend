@@ -374,7 +374,7 @@ export class NoShowDetectionService {
     const status = recentNoShowCount > 2 ? 'alerted' : 'not-required';
 
     if (status === 'alerted') {
-      await this.coordinatorNotifier.emitCareGapAlert({
+      const alertResult = await this.coordinatorNotifier.emitCareGapAlert({
         clinicId,
         patientId: appointment.patientId,
         appointmentId: appointment._id,
@@ -385,6 +385,13 @@ export class NoShowDetectionService {
           'chronic-no-show',
         )}`,
       });
+      if (alertResult?.accepted !== true) {
+        throw new NoShowScanError(
+          'CARE_GAP_ALERT_UNAVAILABLE',
+          503,
+          'Care-gap alert was not accepted',
+        );
+      }
     }
 
     const updated = await this.appointmentRepository.setCareGapAlertStatus({
