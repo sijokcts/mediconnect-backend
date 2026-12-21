@@ -39,6 +39,7 @@ export class NoShowDetectionService {
    * @param {object} dependencies.scanStateRepository Repository for scan checkpoints and leases.
    * @param {object} dependencies.notificationProvider Sends recovery outreach messages.
    * @param {object} dependencies.coordinatorNotifier Emits care-gap alerts to care coordinators.
+   * @param {object} [dependencies.notificationLogRepository] Persists notification attempt outcomes.
    * @param {Function} [dependencies.auditLog] Function that writes no-show audit entries.
    * @param {object} [dependencies.logger] Pino logger for operational events.
    * @param {() => Date} [dependencies.clock] Returns the current time; overridable in tests.
@@ -49,6 +50,7 @@ export class NoShowDetectionService {
     scanStateRepository,
     notificationProvider,
     coordinatorNotifier,
+    notificationLogRepository = null,
     auditLog = writeNoShowAuditEvent,
     logger = pino({ name: 'mediconnect-no-show-scan' }),
     clock = () => new Date(),
@@ -68,6 +70,7 @@ export class NoShowDetectionService {
     this.scanStateRepository = scanStateRepository;
     this.notificationProvider = notificationProvider;
     this.coordinatorNotifier = coordinatorNotifier;
+    this.notificationLogRepository = notificationLogRepository;
     this.auditLog = auditLog;
     this.logger = logger;
     this.clock = clock;
@@ -398,16 +401,27 @@ export class NoShowDetectionService {
     const status = recentNoShowCount > 2 ? 'alerted' : 'not-required';
 
     if (status === 'alerted') {
+      const careGapIdempotencyKey = `care-gap:${this.opaqueKey(
+        clinicId,
+        appointment.patientId,
+        'chronic-no-show',
+      )}`;
       const alertResult = await this.coordinatorNotifier.emitCareGapAlert({
         clinicId,
         patientId: appointment.patientId,
         appointmentId: appointment._id,
         noShowCount: recentNoShowCount,
-        idempotencyKey: `care-gap:${this.opaqueKey(
-          clinicId,
-          appointment.patientId,
-          'chronic-no-show',
-        )}`,
+        idempotencyKey: careGapIdempotencyKey,
+      });
+      await this.recordNotificationLog({
+        clinicId,
+        type: 'care_gap_alert',
+        appointmentId: appointment._id,
+        patientId: appointment.patientId,
+        idempotencyKey: careGapIdempotencyKey,
+        accepted: alertResult?.accepted === true,
+        reasonCode: alertResult?.reasonCode ?? null,
+        noShowCount: recentNoShowCount,
       });
       if (alertResult?.accepted !== true) {
         throw new NoShowScanError(
@@ -460,6 +474,16 @@ export class NoShowDetectionService {
       patientId: appointment.patientId,
       appointmentId: appointment._id,
       idempotencyKey,
+    });
+
+    await this.recordNotificationLog({
+      clinicId,
+      type: 'recovery_outreach',
+      appointmentId: appointment._id,
+      patientId: appointment.patientId,
+      idempotencyKey,
+      accepted: result?.accepted === true,
+      reasonCode: result?.reasonCode ?? null,
     });
 
     if (!result?.accepted) {
@@ -579,6 +603,25 @@ export class NoShowDetectionService {
    */
   opaqueKey(...parts) {
     return createOpaqueAuditReference(parts.map((part) => String(part)).join(':'));
+  }
+
+  /**
+   * Persists a notification attempt when a repository is configured; failures are logged only.
+   * @param {object} entry Fields passed to NotificationLogRepository.recordAttempt.
+   * @returns {Promise<void>}
+   */
+  async recordNotificationLog(entry) {
+    if (!this.notificationLogRepository) {
+      return;
+    }
+    try {
+      await this.notificationLogRepository.recordAttempt(entry);
+    } catch (error) {
+      this.logger.error({
+        event: 'notification_log_write_failed',
+        errorCode: error?.code ?? 'NOTIFICATION_LOG_FAILED',
+      });
+    }
   }
 }
 
