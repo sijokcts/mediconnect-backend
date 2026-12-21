@@ -67,11 +67,13 @@ export function authenticate(req, res, next) {
       userId: payload.sub,
       clinicId: payload.clinicId ?? payload.clinic_id,
       role: payload.role,
+      ...(payload.patientId ? { patientId: payload.patientId } : {}),
     };
     req.actor = {
       id: req.user.userId,
       clinicId: req.user.clinicId,
       role: req.user.role,
+      ...(req.user.patientId ? { patientId: req.user.patientId } : {}),
     };
     return next();
   } catch (error) {
