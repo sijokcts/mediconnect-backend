@@ -1,4 +1,20 @@
+import mongoose from 'mongoose';
 import { Appointment } from './appointment.model.js';
+
+/**
+ * Normalizes clinicId for aggregation $match (no automatic string→ObjectId cast).
+ * @param {string|import('mongoose').Types.ObjectId} clinicId Clinic identifier.
+ * @returns {import('mongoose').Types.ObjectId|string} ObjectId when valid hex id.
+ */
+function toClinicObjectId(clinicId) {
+  if (clinicId instanceof mongoose.Types.ObjectId) {
+    return clinicId;
+  }
+  if (typeof clinicId === 'string' && mongoose.Types.ObjectId.isValid(clinicId)) {
+    return new mongoose.Types.ObjectId(clinicId);
+  }
+  return clinicId;
+}
 
 /**
  * Data-access layer for appointments. Every query is scoped to a clinic, and
@@ -223,10 +239,11 @@ export class AppointmentRepository {
    * @returns {Promise<object[]>} Grouped rows with day, recoveryStatus, and count.
    */
   async findNoShowAnalyticsBatch({ clinicId, lastCursor, limit, minimumGroupSize = 5 }) {
+    const clinicObjectId = toClinicObjectId(clinicId);
     const pipeline = [
       {
         $match: {
-          clinicId,
+          clinicId: clinicObjectId,
           status: 'no-show',
           noShowAt: { $type: 'date' },
         },

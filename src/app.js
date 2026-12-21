@@ -3,6 +3,7 @@ import { AppointmentController } from './appointments/appointment.controller.js'
 import { createAppointmentRouter } from './appointments/appointment.routes.js';
 import { AppointmentRepository } from './appointments/appointment.repository.js';
 import { ScanStateRepository } from './appointments/scanState.repository.js';
+import { NotificationLogRepository } from './appointments/notificationLog.repository.js';
 import { NoShowDetectionService } from './appointments/noShowDetection.service.js';
 import { NoShowAnalyticsService } from './appointments/noShowAnalytics.service.js';
 import { createRecoveryTrackingHandlers } from './appointments/recoveryTracking.service.js';
@@ -48,6 +49,7 @@ export function createApp({
       scanStateRepository,
       notificationProvider: selectedNotificationProvider,
       coordinatorNotifier: selectedCoordinatorNotifier,
+      notificationLogRepository: new NotificationLogRepository(),
     });
   }
   const recoveryHandlers = recoveryTrackingHandlers

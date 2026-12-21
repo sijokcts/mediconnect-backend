@@ -10,6 +10,7 @@
 - No-show detection scans stable `(scheduledEnd, _id)` batches, commits record transitions independently, and persists the last completed cursor in ScanState.
 - Version-conditional updates, scan leases, and idempotency keys help prevent concurrent scans or retries from duplicating transitions and notifications.
 - Pino audit events record access and state transitions with HMAC-based opaque references; PHI and raw patient identifiers are excluded from log payloads.
+- Notification delivery outcomes from no-show scans are persisted in MongoDB `notificationlogs` (type, accepted, reasonCode, idempotencyKey; no message body or contact data).
 - Strict DTO whitelists, JWT verification, clinic-scoped queries, and service-level BOLA checks support least-privilege healthcare data handling.
 - Trade-offs include encrypted cursors requiring key configuration and UTC-based seven-day recovery pending product confirmation of local-calendar semantics.
 - Scan dispatch currently uses in-process `setImmediate`; durable queue/worker infrastructure is still needed for reliable production-scale execution.
