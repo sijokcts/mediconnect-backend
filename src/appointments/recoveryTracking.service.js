@@ -3,7 +3,15 @@ import { writeRecoveryAuditEvent } from './recovery.audit.js';
 const RECOVERY_WINDOW_MS = 7 * 24 * 60 * 60 * 1000;
 const CLINICAL_ROLES = new Set(['clinician', 'staff', 'admin']);
 
+/**
+ * Error with a stable machine-readable code and HTTP status, used for recovery tracking failures.
+ */
 export class RecoveryTrackingError extends Error {
+  /**
+   * @param {string} code Stable error code, such as 'RECOVERY_STATE_CONFLICT'.
+   * @param {number} status HTTP status code to return.
+   * @param {string} message Human-readable description.
+   */
   constructor(code, status, message) {
     super(message);
     this.name = 'RecoveryTrackingError';
@@ -12,7 +20,19 @@ export class RecoveryTrackingError extends Error {
   }
 }
 
+/**
+ * Handles post-no-show recovery: reading recovery status, linking a rebooked visit,
+ * completing recovery after attendance, and expiring recovery after 7 days.
+ * Every operation checks clinic context and object-level access, and writes an audit event.
+ */
 export class RecoveryTrackingService {
+  /**
+   * @param {object} dependencies Service dependencies.
+   * @param {object} dependencies.appointmentRepository Repository used for appointment data access.
+   * @param {Function} [dependencies.auditLog] Function that writes recovery audit entries.
+   * @param {() => Date} [dependencies.clock] Returns the current time; overridable in tests.
+   * @throws {Error} When appointmentRepository is not provided.
+   */
   constructor({ appointmentRepository, auditLog = writeRecoveryAuditEvent, clock = () => new Date() }) {
     if (!appointmentRepository) {
       throw new Error('appointmentRepository is required');
@@ -315,6 +335,12 @@ export class RecoveryTrackingService {
     return this.expireAtDeadline({ original, clinicId, actor, requestId, now });
   }
 
+  /**
+   * Expires a recovery whose window has closed and records the outcome in the audit log.
+   * @param {object} options Original appointment, clinic, actor, correlation ID, and current time.
+   * @returns {Promise<{expired: boolean, appointment: object}>} Expiry result with the updated appointment.
+   * @throws {RecoveryTrackingError} With RECOVERY_STATE_CONFLICT when the appointment changed concurrently.
+   */
   async expireAtDeadline({ original, clinicId, actor, requestId, now }) {
     let expired;
     try {
@@ -366,6 +392,16 @@ export class RecoveryTrackingService {
     return { expired: true, appointment: expired };
   }
 
+  /**
+   * Loads the no-show (original) appointment for a clinic. Logs an audit event on
+   * database errors and on not-found results.
+   * @param {string} appointmentId Appointment ID.
+   * @param {string} clinicId Clinic the appointment must belong to.
+   * @param {object} actor Authenticated actor, used for auditing.
+   * @param {string} [requestId] Request correlation ID.
+   * @returns {Promise<object>} The appointment.
+   * @throws {RecoveryTrackingError} With APPOINTMENT_NOT_FOUND when the appointment does not exist in the clinic.
+   */
   async findOriginal(appointmentId, clinicId, actor, requestId) {
     let appointment;
     try {
@@ -400,6 +436,17 @@ export class RecoveryTrackingService {
     return appointment;
   }
 
+  /**
+   * Loads a related (rebooked) appointment for a clinic. Access problems are reported
+   * as forbidden, so the response does not reveal whether the appointment exists.
+   * @param {string} appointmentId Appointment ID.
+   * @param {string} clinicId Clinic the appointment must belong to.
+   * @param {object} actor Authenticated actor, used for auditing.
+   * @param {string} [requestId] Request correlation ID.
+   * @param {string} action Action name recorded in the audit event.
+   * @returns {Promise<object>} The appointment.
+   * @throws {RecoveryTrackingError} With FORBIDDEN_RESOURCE when the appointment is not visible in the clinic.
+   */
   async findAppointment(appointmentId, clinicId, actor, requestId, action) {
     let appointment;
     try {
@@ -434,6 +481,13 @@ export class RecoveryTrackingService {
     return appointment;
   }
 
+  /**
+   * Confirms the actor has a clinic context and that it matches the requested clinic.
+   * @param {object} actor Authenticated actor.
+   * @param {string} clinicId Clinic the request is scoped to.
+   * @returns {void}
+   * @throws {RecoveryTrackingError} With CLINIC_CONTEXT_REQUIRED if context is missing, or FORBIDDEN_RESOURCE if it does not match.
+   */
   assertClinicContext(actor, clinicId) {
     if (!clinicId || !actor?.clinicId) {
       throw new RecoveryTrackingError(
@@ -447,6 +501,17 @@ export class RecoveryTrackingService {
     }
   }
 
+  /**
+   * Checks object-level access. Allowed when the appointment is in the actor's clinic and
+   * the actor is either the linked patient or clinical staff. Every decision is audited.
+   * @param {object} actor Authenticated actor.
+   * @param {object} appointment Appointment being accessed.
+   * @param {string} clinicId Clinic the request is scoped to.
+   * @param {string} [requestId] Request correlation ID.
+   * @param {string} action Action name recorded when access is denied.
+   * @returns {void}
+   * @throws {RecoveryTrackingError} With FORBIDDEN_RESOURCE when access is not allowed.
+   */
   assertCanAccess(actor, appointment, clinicId, requestId, action) {
     const clinicMatches = this.sameId(appointment.clinicId, clinicId);
     const isPatient = actor.role === 'patient'
@@ -478,6 +543,12 @@ export class RecoveryTrackingService {
     throw new RecoveryTrackingError('FORBIDDEN_RESOURCE', 403, 'Appointment access forbidden');
   }
 
+  /**
+   * Reads the no-show timestamp as a Date, which is needed to calculate the recovery deadline.
+   * @param {object} appointment Appointment with a noShowAt value.
+   * @returns {Date} The no-show time.
+   * @throws {RecoveryTrackingError} With INVALID_NO_SHOW_TIMESTAMP when the value is missing or invalid.
+   */
   requireNoShowTime(appointment) {
     const noShowAt = new Date(appointment.noShowAt);
     if (Number.isNaN(noShowAt.getTime())) {
@@ -490,10 +561,29 @@ export class RecoveryTrackingService {
     return noShowAt;
   }
 
+  /**
+   * Compares two IDs as strings. Returns false if either value is missing.
+   * @param {unknown} left First ID.
+   * @param {unknown} right Second ID.
+   * @returns {boolean} Whether both IDs are defined and equal.
+   */
   sameId(left, right) {
     return left !== undefined && right !== undefined && String(left) === String(right);
   }
 
+  /**
+   * Writes a recovery audit event. The caller's details are passed to the audit writer,
+   * which stores only opaque references.
+   * @param {object} event Audit context.
+   * @param {object} event.actor Authenticated actor.
+   * @param {string} event.clinicId Clinic the action was scoped to.
+   * @param {string} event.appointmentId Appointment the action applied to.
+   * @param {string} event.action Action name, for example 'recovery.attend'.
+   * @param {string} event.outcome Result, such as 'success', 'denied', 'conflict', or 'error'.
+   * @param {string} [event.requestId] Request correlation ID.
+   * @param {Date} event.timestamp Event time.
+   * @returns {void}
+   */
   audit({ actor, clinicId, appointmentId, action, outcome, requestId, timestamp }) {
     this.auditLog({
       actorId: actor?.id ?? actor?.userId ?? 'system:recovery',
@@ -508,6 +598,12 @@ export class RecoveryTrackingService {
   }
 }
 
+/**
+ * Creates route-ready handlers for recovery tracking. Each handler is bound to a single
+ * service instance, so it can be passed directly to a controller.
+ * @param {object} dependencies Dependencies passed to RecoveryTrackingService.
+ * @returns {{getRecovery: Function, onRebook: Function, onAttend: Function, expireRecovery: Function}} Bound handler functions.
+ */
 export function createRecoveryTrackingHandlers(dependencies) {
   const service = new RecoveryTrackingService(dependencies);
   return {

@@ -14,6 +14,13 @@ const noShowId = '507f1f77bcf86cd799439004';
 const rebookedId = '507f1f77bcf86cd799439005';
 const scanTime = new Date('2026-12-21T12:00:00.000Z');
 
+/**
+ * Builds a NoShowDetectionService with mocked repositories, notifiers, and clock for scan tests.
+ * @param {object} [options] Test options.
+ * @param {object[]} [options.candidates=[]] Overdue appointments the first batch returns; one entry per candidate.
+ * @param {number} [options.noShowCount=1] No-show count returned for the patient's rolling 90-day window.
+ * @returns {{service: NoShowDetectionService, appointmentRepository: object, scanStateRepository: object, coordinatorNotifier: object}} The service and its mocked dependencies.
+ */
 function createScanService({ candidates = [], noShowCount = 1 } = {}) {
   const appointment = {
     _id: noShowId,
@@ -80,6 +87,14 @@ function createScanService({ candidates = [], noShowCount = 1 } = {}) {
   };
 }
 
+/**
+ * Builds a RecoveryTrackingService backed by an in-memory appointment map, so that
+ * link, complete, and expire updates are visible to later reads.
+ * @param {object} [options] Test options.
+ * @param {object} [options.original] No-show appointment stored under noShowId.
+ * @param {object} [options.rebooked] Rebooked appointment stored under rebookedId.
+ * @returns {{service: RecoveryTrackingService, appointmentRepository: object, appointments: Map<string, object>}} The service, its repository mock, and the backing map.
+ */
 function createRecoveryService({ original, rebooked } = {}) {
   const appointments = new Map([
     [noShowId, original],
@@ -125,6 +140,13 @@ function createRecoveryService({ original, rebooked } = {}) {
   return { service, appointmentRepository, appointments };
 }
 
+/**
+ * Signs a valid HS256 JWT for the test clinic.
+ * @param {string} role Role to put in the token, for example 'admin' or 'patient'.
+ * @param {string} [patientIdClaim] Patient ID claim, included only when provided.
+ * @param {string} secret HMAC secret used to sign the token.
+ * @returns {string} Signed JWT that expires in 5 minutes.
+ */
 function signToken(role, patientIdClaim, secret) {
   const now = Math.floor(Date.now() / 1000);
   return jwt.sign(

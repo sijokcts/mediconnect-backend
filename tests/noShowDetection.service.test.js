@@ -14,6 +14,13 @@ describe('NoShowDetectionService', () => {
     version: 1,
   };
 
+  /**
+   * Builds a NoShowDetectionService with mocked repositories, notifiers, audit log, and clock.
+   * @param {object} [options] Test options.
+   * @param {number} [options.noShowCount=3] No-show count returned for the patient's rolling 90-day window.
+   * @param {object[]} [options.batch=[appointment]] Appointments returned by the first scan batch.
+   * @returns {{service: NoShowDetectionService, appointmentRepository: object, scanStateRepository: object, notificationProvider: object, coordinatorNotifier: object, auditLog: Function}} The service and its mocked dependencies.
+   */
   function createService({ noShowCount = 3, batch = [appointment] } = {}) {
     const appointmentRepository = {
       findScheduledBatch: jest.fn()

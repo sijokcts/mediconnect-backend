@@ -2,6 +2,12 @@ import jwt from 'jsonwebtoken';
 
 const SUPPORTED_ALGORITHMS = ['HS256', 'RS256'];
 
+/**
+ * Sends a 401 response with a stable error code and no other details.
+ * @param {import('express').Response} res Response to send.
+ * @param {string} code Machine-readable error code, such as 'INVALID_TOKEN'.
+ * @returns {import('express').Response} The result of sending the response.
+ */
 function unauthorized(res, code) {
   return res.status(401).json({
     error: {
@@ -10,6 +16,15 @@ function unauthorized(res, code) {
   });
 }
 
+/**
+ * Express middleware that verifies the bearer JWT and attaches the caller's identity.
+ * Pins the algorithm from configuration, verifies the signature, and checks the
+ * exp, iat, and nbf claims. On success, sets req.user and req.actor, then calls next().
+ * @param {import('express').Request} req Incoming request with an Authorization header.
+ * @param {import('express').Response} res Response used to send a 401 on failure.
+ * @param {import('express').NextFunction} next Called when the token is valid.
+ * @returns {void}
+ */
 export function authenticate(req, res, next) {
   const authorization = req.headers.authorization;
   if (typeof authorization !== 'string' || !authorization.startsWith('Bearer ')) {

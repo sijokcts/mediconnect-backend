@@ -13,6 +13,13 @@ import {
 import { patientRouter } from './patients/patient.routes.js';
 import { errorHandler } from './middleware/error-handler.js';
 
+/**
+ * Builds the Express application, wiring up repositories, services, routes, and the error handler.
+ * Outside production, missing notification integrations fall back to mock providers.
+ * @param {object} [dependencies] Optional overrides, mainly used in tests.
+ * @returns {import('express').Express} The configured Express application.
+ * @throws {Error} When running in production without notificationProvider and coordinatorNotifier.
+ */
 export function createApp({
   appointmentRepository = new AppointmentRepository(),
   scanStateRepository = new ScanStateRepository(),

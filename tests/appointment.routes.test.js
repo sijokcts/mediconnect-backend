@@ -26,6 +26,12 @@ describe('appointment routes', () => {
   };
   let app;
 
+  /**
+   * Signs a valid HS256 JWT for the test clinic with the given role.
+   * @param {string} role Role to put in the token, for example 'admin' or 'patient'.
+   * @param {object} [extraClaims={}] Additional claims merged into the payload.
+   * @returns {string} Signed JWT.
+   */
   function token(role, extraClaims = {}) {
     const now = Math.floor(Date.now() / 1000);
     return jwt.sign(

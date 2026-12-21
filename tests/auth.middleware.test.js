@@ -4,6 +4,10 @@ import jwt from 'jsonwebtoken';
 import request from 'supertest';
 import { authenticate } from '../src/middleware/auth.js';
 
+/**
+ * Creates a minimal Express app with one route protected by the authenticate middleware.
+ * @returns {import('express').Express} Test application.
+ */
 function createApp() {
   const app = express();
   app.get('/protected', authenticate, (req, res) => {

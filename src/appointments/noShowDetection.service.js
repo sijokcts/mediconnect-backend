@@ -10,7 +10,15 @@ const MAX_BATCH_SIZE = 500;
 const LEASE_DURATION_MS = 5 * 60 * 1000;
 const NINETY_DAYS_MS = 90 * 24 * 60 * 60 * 1000;
 
+/**
+ * Error with a stable machine-readable code and HTTP status, used for no-show scan failures.
+ */
 export class NoShowScanError extends Error {
+  /**
+   * @param {string} code Stable error code, such as 'SCAN_ALREADY_RUNNING'.
+   * @param {number} status HTTP status code to return.
+   * @param {string} message Human-readable description.
+   */
   constructor(code, status, message) {
     super(message);
     this.name = 'NoShowScanError';
@@ -19,7 +27,23 @@ export class NoShowScanError extends Error {
   }
 }
 
+/**
+ * Detects overdue scheduled appointments and marks them as no-shows. Work is done in
+ * batches with a persisted cursor and lease, so a scan can resume after a restart.
+ * It also sends recovery outreach and emits care-gap alerts for chronic no-shows.
+ */
 export class NoShowDetectionService {
+  /**
+   * @param {object} dependencies Service dependencies.
+   * @param {object} dependencies.appointmentRepository Repository for appointment data access.
+   * @param {object} dependencies.scanStateRepository Repository for scan checkpoints and leases.
+   * @param {object} dependencies.notificationProvider Sends recovery outreach messages.
+   * @param {object} dependencies.coordinatorNotifier Emits care-gap alerts to care coordinators.
+   * @param {Function} [dependencies.auditLog] Function that writes no-show audit entries.
+   * @param {object} [dependencies.logger] Pino logger for operational events.
+   * @param {() => Date} [dependencies.clock] Returns the current time; overridable in tests.
+   * @throws {Error} When a required repository or notifier is not provided.
+   */
   constructor({
     appointmentRepository,
     scanStateRepository,

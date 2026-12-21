@@ -2,6 +2,11 @@ import { jest } from '@jest/globals';
 import { PatientService } from '../src/patients/patient.service.js';
 
 describe('PatientService', () => {
+  /**
+   * Creates a mock patient repository for service tests.
+   * @param {object|undefined} patient Patient returned by findByIdForClinic; omit to simulate a missing patient.
+   * @returns {object} Repository with jest mock methods.
+   */
   function createRepository(patient) {
     return {
       create: jest.fn(async (data) => ({ id: 'patient-1', ...data })),

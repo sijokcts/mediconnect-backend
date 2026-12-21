@@ -4,7 +4,17 @@ import { writeNoShowAnalyticsAudit } from './analytics.audit.js';
 const MAX_LIMIT = 100;
 const MINIMUM_GROUP_SIZE = 5;
 
+/**
+ * Provides clinic-scoped no-show analytics. Results are paginated with an opaque cursor,
+ * and small groups are suppressed to protect patient privacy.
+ */
 export class NoShowAnalyticsService {
+  /**
+   * @param {object} dependencies Service dependencies.
+   * @param {object} dependencies.appointmentRepository Repository used to run the analytics query.
+   * @param {Function} [dependencies.auditLog] Function that writes analytics audit entries.
+   * @throws {Error} When appointmentRepository is not provided.
+   */
   constructor({ appointmentRepository, auditLog = writeNoShowAnalyticsAudit }) {
     if (!appointmentRepository) {
       throw new Error('appointmentRepository is required');

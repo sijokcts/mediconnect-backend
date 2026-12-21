@@ -7,6 +7,12 @@ const originalId = '507f1f77bcf86cd799439003';
 const rebookedId = '507f1f77bcf86cd799439004';
 const now = new Date('2026-12-03T12:00:00.000Z');
 
+/**
+ * Builds a RecoveryTrackingService with an in-memory appointment repository for tests.
+ * @param {object} [options] Test options.
+ * @param {string} [options.otherPatientId] Patient ID set on the rebooked appointment; a different value simulates a cross-patient rebook.
+ * @returns {{service: RecoveryTrackingService, appointmentRepository: object, auditLog: Function, original: object, rebooked: object}} The service, its mocks, and the test appointments.
+ */
 function createService({ otherPatientId = patientId } = {}) {
   const original = {
     _id: originalId,

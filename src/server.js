@@ -11,6 +11,11 @@ if (!Number.isInteger(port) || port < 1 || port > 65535) {
   throw new Error('PORT must be an integer between 1 and 65535');
 }
 
+/**
+ * Connects to MongoDB, builds the Express app, and starts listening on the configured port.
+ * On failure, logs a fatal event, closes any partial database connection, and sets a non-zero exit code.
+ * @returns {Promise<void>} Resolves once startup succeeds or the failure has been handled.
+ */
 async function start() {
   try {
     await connectDatabase();
@@ -28,6 +33,13 @@ async function start() {
   }
 }
 
+/**
+ * Shuts the server down gracefully: stops accepting connections, waits for in-flight
+ * requests to finish, and then closes the database connection.
+ * @param {string} signal Name of the OS signal that triggered shutdown, for logging (for example, 'SIGINT').
+ * @returns {Promise<void>} Resolves once the server and database are closed.
+ * @throws {Error} When the HTTP server fails to close.
+ */
 async function shutdown(signal) {
   logger.info({ event: 'server_shutdown_started', signal });
 

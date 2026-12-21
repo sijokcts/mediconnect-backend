@@ -1,6 +1,20 @@
 import { Appointment } from './appointment.model.js';
 
+/**
+ * Data-access layer for appointments. Every query is scoped to a clinic, and
+ * state changes use conditional updates so that stale writes are rejected.
+ */
 export class AppointmentRepository {
+  /**
+   * Finds scheduled appointments whose end time has passed, in stable
+   * (scheduledEnd, _id) order, starting after the given cursor.
+   * @param {object} options Query options.
+   * @param {string} options.clinicId Clinic to search within.
+   * @param {Date} options.scanTime Scan reference time; only appointments that ended before it qualify.
+   * @param {{scheduledEnd: Date, appointmentId: string}|null} options.lastCursor Position after the previous batch.
+   * @param {number} options.limit Maximum number of appointments to return.
+   * @returns {Promise<object[]>} Matching appointment documents.
+   */
   async findScheduledBatch({ clinicId, scanTime, lastCursor, limit }) {
     const filter = {
       clinicId,
@@ -25,6 +39,15 @@ export class AppointmentRepository {
       .exec();
   }
 
+  /**
+   * Marks one scheduled appointment as a no-show. The write only succeeds if the
+   * appointment is still scheduled, not cancelled, and at the expected version.
+   * @param {object} options Update options.
+   * @param {object} options.appointment Appointment snapshot, including its current version.
+   * @param {string} options.clinicId Clinic the appointment must belong to.
+   * @param {Date} options.scanTime Time recorded as the no-show time.
+   * @returns {Promise<object|null>} The updated appointment, or null if the conditional write did not match.
+   */
   async markNoShow({ appointment, clinicId, scanTime }) {
     return Appointment.findOneAndUpdate(
       {
@@ -48,6 +71,15 @@ export class AppointmentRepository {
     ).exec();
   }
 
+  /**
+   * Finds no-show appointments that still need recovery outreach, in stable
+   * (noShowAt, _id) order.
+   * @param {object} options Query options.
+   * @param {string} options.clinicId Clinic to search within.
+   * @param {{noShowAt: Date, appointmentId: string}|null} options.lastCursor Position after the previous page.
+   * @param {number} options.limit Maximum number of appointments to return.
+   * @returns {Promise<object[]>} Appointments awaiting outreach.
+   */
   async findPendingOutreach({ clinicId, lastCursor, limit }) {
     const filter = {
       clinicId,
@@ -69,6 +101,15 @@ export class AppointmentRepository {
       .exec();
   }
 
+  /**
+   * Finds no-show appointments whose care-gap alert is still pending, in stable
+   * (noShowAt, _id) order.
+   * @param {object} options Query options.
+   * @param {string} options.clinicId Clinic to search within.
+   * @param {{noShowAt: Date, appointmentId: string}|null} options.lastCursor Position after the previous page.
+   * @param {number} options.limit Maximum number of appointments to return.
+   * @returns {Promise<object[]>} Appointments whose care-gap alert is pending.
+   */
   async findPendingCareGapAlerts({ clinicId, lastCursor, limit }) {
     const filter = {
       clinicId,
@@ -89,6 +130,16 @@ export class AppointmentRepository {
       .exec();
   }
 
+  /**
+   * Sets the care-gap alert status on a no-show appointment, but only if the
+   * alert is still pending and the version matches. Increments the version on success.
+   * @param {object} options Update options.
+   * @param {string} options.appointmentId Appointment to update.
+   * @param {string} options.clinicId Clinic the appointment must belong to.
+   * @param {number} options.expectedVersion Version the caller last read.
+   * @param {string} options.status New care-gap status (for example, 'alerted' or 'not-required').
+   * @returns {Promise<object|null>} The updated appointment, or null if the conditional write did not match.
+   */
   async setCareGapAlertStatus({
     appointmentId,
     clinicId,
@@ -111,6 +162,16 @@ export class AppointmentRepository {
     ).exec();
   }
 
+  /**
+   * Records that recovery outreach was sent, but only if the appointment is still
+   * pending outreach and the version matches. Increments the version on success.
+   * @param {object} options Update options.
+   * @param {string} options.appointmentId Appointment to update.
+   * @param {string} options.clinicId Clinic the appointment must belong to.
+   * @param {number} options.expectedVersion Version the caller last read.
+   * @param {Date} options.outreachAt Time the outreach was sent.
+   * @returns {Promise<object|null>} The updated appointment, or null if the conditional write did not match.
+   */
   async markOutreached({ appointmentId, clinicId, expectedVersion, outreachAt }) {
     return Appointment.findOneAndUpdate(
       {
@@ -132,6 +193,16 @@ export class AppointmentRepository {
     ).exec();
   }
 
+  /**
+   * Counts a patient's no-show appointments within a time range. Used for the
+   * rolling care-gap threshold.
+   * @param {object} options Query options.
+   * @param {string} options.clinicId Clinic to search within.
+   * @param {string} options.patientId Patient whose no-shows are counted.
+   * @param {Date} options.since Start of the range (inclusive).
+   * @param {Date} options.until End of the range (inclusive).
+   * @returns {Promise<number>} Number of matching no-show appointments.
+   */
   async countNoShowsSince({ clinicId, patientId, since, until }) {
     return Appointment.countDocuments({
       clinicId,
@@ -141,6 +212,16 @@ export class AppointmentRepository {
     }).exec();
   }
 
+  /**
+   * Runs an aggregation that groups no-shows by UTC day and recovery status.
+   * Groups smaller than the minimum size are removed to protect small cells.
+   * @param {object} options Query options.
+   * @param {string} options.clinicId Clinic to aggregate within.
+   * @param {{day: string, recoveryStatus: string}|null} options.lastCursor Position after the previous page.
+   * @param {number} options.limit Maximum number of groups to return; one extra is fetched to detect more pages.
+   * @param {number} [options.minimumGroupSize=5] Smallest group size that is returned.
+   * @returns {Promise<object[]>} Grouped rows with day, recoveryStatus, and count.
+   */
   async findNoShowAnalyticsBatch({ clinicId, lastCursor, limit, minimumGroupSize = 5 }) {
     const pipeline = [
       {
@@ -198,10 +279,28 @@ export class AppointmentRepository {
     return Appointment.aggregate(pipeline).exec();
   }
 
+  /**
+   * Finds one appointment by ID, but only if it belongs to the given clinic.
+   * @param {string} appointmentId Appointment ID.
+   * @param {string} clinicId Clinic the appointment must belong to.
+   * @returns {Promise<object|null>} The appointment, or null if it is not found in that clinic.
+   */
   async findByIdForClinic(appointmentId, clinicId) {
     return Appointment.findOne({ _id: appointmentId, clinicId }).exec();
   }
 
+  /**
+   * Links a rebooked appointment to a no-show appointment. Only succeeds while
+   * the recovery is outreached, not yet linked, inside the recovery window, and
+   * at the expected version. Increments the version on success.
+   * @param {object} options Link options.
+   * @param {string} options.noShowAppointmentId No-show appointment to update.
+   * @param {string} options.rebookedAppointmentId New appointment to link.
+   * @param {string} options.clinicId Clinic both appointments belong to.
+   * @param {number} options.expectedVersion Version the caller last read.
+   * @param {Date} options.recoveryCutoff Earliest no-show time still inside the recovery window.
+   * @returns {Promise<object|null>} The updated appointment, or null if the conditional write did not match.
+   */
   async linkRebookedAppointment({
     noShowAppointmentId,
     rebookedAppointmentId,
@@ -230,6 +329,16 @@ export class AppointmentRepository {
     ).exec();
   }
 
+  /**
+   * Marks a no-show appointment as recovered once its rebooked visit is attended.
+   * Only succeeds if the linked rebooked appointment matches and the version is current.
+   * @param {object} options Completion options.
+   * @param {string} options.noShowAppointmentId No-show appointment to update.
+   * @param {string} options.rebookedAppointmentId Linked rebooked appointment.
+   * @param {string} options.clinicId Clinic the appointment must belong to.
+   * @param {number} options.expectedVersion Version the caller last read.
+   * @returns {Promise<object|null>} The updated appointment, or null if the conditional write did not match.
+   */
   async completeRecovery({
     noShowAppointmentId,
     rebookedAppointmentId,
@@ -256,6 +365,16 @@ export class AppointmentRepository {
     ).exec();
   }
 
+  /**
+   * Marks a pending or outreached recovery as expired once its window has closed.
+   * Only succeeds if the no-show is older than the cutoff and the version matches.
+   * @param {object} options Expiry options.
+   * @param {string} options.noShowAppointmentId No-show appointment to update.
+   * @param {string} options.clinicId Clinic the appointment must belong to.
+   * @param {number} options.expectedVersion Version the caller last read.
+   * @param {Date} options.recoveryCutoff No-show time at or before which recovery has expired.
+   * @returns {Promise<object|null>} The updated appointment, or null if the conditional write did not match.
+   */
   async expireRecovery({
     noShowAppointmentId,
     clinicId,

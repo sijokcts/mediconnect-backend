@@ -18,7 +18,18 @@ const analyticsQuerySchema = z
   .strict();
 const idempotencyKeySchema = z.string().uuid();
 
+/**
+ * HTTP controller for appointment routes. Validates input with Zod, checks the caller's
+ * role, and delegates the work to services. Errors go to the central error handler.
+ */
 export class AppointmentController {
+  /**
+   * @param {object} dependencies Controller dependencies.
+   * @param {object} dependencies.noShowDetectionService Service that runs no-show scans.
+   * @param {object} dependencies.recoveryTrackingHandlers Handlers for recovery reads and updates.
+   * @param {object} dependencies.noShowAnalyticsService Service that provides no-show analytics.
+   * @param {object} [dependencies.logger] Pino logger for operational events.
+   */
   constructor({
     noShowDetectionService,
     recoveryTrackingHandlers,
@@ -31,6 +42,15 @@ export class AppointmentController {
     this.logger = logger;
   }
 
+  /**
+   * Handles POST /scan/no-shows. Only admins and schedulers may start a scan. The scan runs
+   * in the background, and the response returns 202 with the scan ID right away.
+   * An optional Idempotency-Key header (a UUID) becomes the scan ID, so retries reuse the same scan.
+   * @param {import('express').Request} req Request with optional batchSize, cursor, and Idempotency-Key header.
+   * @param {import('express').Response} res Response used to send 202 or a 403.
+   * @param {import('express').NextFunction} next Passes validation errors to the error handler.
+   * @returns {Promise<void>}
+   */
   scanNoShows = async (req, res, next) => {
     if (!['admin', 'scheduler'].includes(req.user?.role)) {
       return res.status(403).json({ code: 'ADMIN_REQUIRED' });
@@ -79,6 +99,14 @@ export class AppointmentController {
     }
   };
 
+  /**
+   * Handles GET /appointments/:id/recovery. Validates the appointment ID, delegates the
+   * access check to the recovery service, and responds with 200 and the recovery details.
+   * @param {import('express').Request} req Request with the appointment ID and authenticated user.
+   * @param {import('express').Response} res Response used to send the result.
+   * @param {import('express').NextFunction} next Passes errors to the error handler.
+   * @returns {Promise<void>}
+   */
   getRecovery = async (req, res, next) => {
     try {
       const appointmentId = appointmentIdSchema.parse(req.params.id);
@@ -94,6 +122,14 @@ export class AppointmentController {
     }
   };
 
+  /**
+   * Handles GET /analytics/no-shows. Only admins may read analytics. Validates the query
+   * (limit and opaque cursor) and responds with 200, the items, nextCursor, and hasMore.
+   * @param {import('express').Request} req Request with optional limit and cursor query parameters.
+   * @param {import('express').Response} res Response used to send the result.
+   * @param {import('express').NextFunction} next Passes errors to the error handler.
+   * @returns {Promise<void>}
+   */
   getNoShowAnalytics = async (req, res, next) => {
     if (req.user?.role !== 'admin') {
       return res.status(403).json({ code: 'ADMIN_REQUIRED' });

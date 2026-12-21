@@ -2,7 +2,14 @@ import { createPatientDtoSchema, updatePatientDtoSchema } from './patient.dto.js
 import { patientErrors } from './patient.errors.js';
 import { writePatientAuditEvent } from './audit.logger.js';
 
+/**
+ * Business logic for patients. Enforces clinic scope and object-level access, applies
+ * soft deletion, and writes an audit event for every access attempt.
+ */
 export class PatientService {
+  /**
+   * @param {object} patientRepository Repository used for patient data access.
+   */
   constructor(patientRepository) {
     this.patientRepository = patientRepository;
   }
@@ -151,12 +158,25 @@ export class PatientService {
     }
   }
 
+  /**
+   * Confirms the actor belongs to a clinic before any patient operation runs.
+   * @param {{clinicId?: string}} actor Authenticated actor.
+   * @returns {void}
+   * @throws {PatientError} With CLINIC_CONTEXT_REQUIRED when the actor has no clinic.
+   */
   assertClinicContext(actor) {
     if (!actor?.clinicId) {
       throw patientErrors.missingClinic();
     }
   }
 
+  /**
+   * Decides whether the actor may access a patient record. Access requires the same clinic.
+   * Patients may only access their own record; clinicians, staff, and admins may access any record in the clinic.
+   * @param {object} actor Authenticated actor.
+   * @param {object} patient Patient record to check.
+   * @returns {boolean} True if access is allowed, otherwise false.
+   */
   canAccessPatient(actor, patient) {
     const userId = String(actor.userId ?? actor.id ?? '');
     const clinicId = String(actor.clinicId ?? '');
@@ -180,6 +200,15 @@ export class PatientService {
     return false;
   }
 
+  /**
+   * Writes an audit event for a patient operation. The resource ID is hashed by the audit writer.
+   * @param {object} actor Authenticated actor.
+   * @param {string} action Action name, for example 'patient.read'.
+   * @param {string|null} resourceId Patient ID, or null if no patient was created.
+   * @param {string} outcome Result, such as 'success', 'denied', 'not_found', or 'error'.
+   * @param {string} [requestId] Request correlation ID.
+   * @returns {void}
+   */
   audit(actor, action, resourceId, outcome, requestId) {
     writePatientAuditEvent({
       actor,
