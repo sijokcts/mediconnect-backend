@@ -1,0 +1,15 @@
+# MediConnect Architecture
+- The Patients module owns patient records; Appointments references patients and manages scheduling, no-show recovery, and clinic analytics.
+- Patient records use clinic scoping and soft deletion (`deactivated` plus `deletedAt`); appointment recovery links rebooked visits to the original no-show.
+- Request flow: HTTP request → Express route/authentication → controller → service → repository → MongoDB.
+- Controllers validate route, query, and write DTOs with strict Zod schemas, then translate service outcomes into HTTP responses.
+- Services enforce business rules, clinic scope, BOLA, recovery windows, and state transitions without importing Mongoose.
+- Repositories contain Mongoose reads and writes, conditional updates, projections, cursor queries, and scan checkpoints.
+- MongoDB models declare schema fields, enums, versioning, and indexes for clinic-scoped access and scan/analytics queries.
+- Analytics uses bounded `limit` and encrypted opaque cursors with `nextCursor`/`hasMore`; offset, page, and skip pagination are excluded.
+- No-show detection scans stable `(scheduledEnd, _id)` batches, commits record transitions independently, and persists the last completed cursor in ScanState.
+- Version-conditional updates, scan leases, and idempotency keys help prevent concurrent scans or retries from duplicating transitions and notifications.
+- Pino audit events record access and state transitions with HMAC-based opaque references; PHI and raw patient identifiers are excluded from log payloads.
+- Strict DTO whitelists, JWT verification, clinic-scoped queries, and service-level BOLA checks support least-privilege healthcare data handling.
+- Trade-offs include encrypted cursors requiring key configuration and UTC-based seven-day recovery pending product confirmation of local-calendar semantics.
+- Scan dispatch currently uses in-process `setImmediate`; durable queue/worker infrastructure is still needed for reliable production-scale execution.
